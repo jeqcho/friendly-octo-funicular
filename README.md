@@ -28,6 +28,24 @@ Since most public api servers (e.g. openrouter) only support post-trained chat m
 
 In particular, we highly recommend activating the `prefix caching` feature to accelerate the experiments, because our algorithm will create many API queries with similar prefixes.
 
+**⚠️ CRITICAL: API Requirements for Chat Model Evaluation**
+
+The evaluation methodology requires logprobs for both base and chat models. However, **most API providers do NOT support logprobs for chat completions endpoints**, including:
+- ❌ Hyperbolic API (`/v1/chat/completions` returns `logprobs: null`)
+- ❌ Many OpenRouter endpoints
+- ✅ OpenAI API (supports logprobs for both base and chat)
+- ✅ Together AI (supports logprobs for both)
+
+If you use an API that doesn't provide logprobs for chat completions:
+1. Chat model evaluation will silently fail (always predict 0)
+2. Results will show artificially low accuracy based on label distribution
+3. Any comparison between base and chat models will be invalid
+
+**Recommended Solutions:**
+1. Use vLLM or another self-hosted solution that returns logprobs for all models
+2. Use OpenAI or Together AI APIs
+3. Modify chat model evaluation to use the completions endpoint (requires code changes)
+
 
 ### Secrets
 

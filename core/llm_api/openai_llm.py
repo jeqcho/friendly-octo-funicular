@@ -471,6 +471,9 @@ class OpenAIChatModel(OpenAIModel):
         LOGGER.debug(f"Making {model_id} call with {self.organization}")
 
         # Use Hyperbolic API for Llama models
+        # WARNING: Hyperbolic's /v1/chat/completions endpoint does NOT return logprobs
+        # even when requested. This causes chat model evaluation to fail silently.
+        # Use vLLM, OpenAI, or Together AI for chat model evaluation with logprobs.
         if "gpt" not in model_id:
             url = "https://api.hyperbolic.xyz/v1/chat/completions"
             headers = {

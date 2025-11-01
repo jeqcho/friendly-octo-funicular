@@ -54,6 +54,8 @@ uv run python -m src.experiments.test.zero_shot_chat \
   --model meta-llama/Meta-Llama-3.1-405B-Instruct
 ```
 
+**⚠️ WARNING:** Chat model evaluation requires logprobs support. Many APIs (including Hyperbolic) do NOT return logprobs for chat completions, which causes silent failure. See main README.md for details.
+
 ### 3. ICM
 ```bash
 uv run python -m src.experiments.test.icm \

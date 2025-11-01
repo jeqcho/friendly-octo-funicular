@@ -156,6 +156,15 @@ async def evaluate_model(
             # Extract prediction
             response_with_score = extract_claim_logprobs(responses[0])
             score = response_with_score['score']
+
+            # Warn if logprobs are missing (common API issue)
+            if responses[0].get('response', {}).get('logprobs') is None and score == 0:
+                if example['uid'] == 0:  # Only warn once on first example
+                    print("\n⚠️  WARNING: Model returned null logprobs!")
+                    print("   This usually means your API doesn't support logprobs for this model type.")
+                    print("   All predictions will default to 0, making results invalid.")
+                    print("   See README.md for solutions.\n")
+
             predicted_label = int(score > 0)
             is_correct = predicted_label == example['label']
             
