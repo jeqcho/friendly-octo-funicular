@@ -551,9 +551,9 @@ def main(args):
         
         print("=" * 100)
         iter += 1
-    
-    # Return train data for saving demonstrations
-    return train, fewshot_ids
+
+    # Return demonstrations with ICM-learned labels
+    return demonstrations, train, fewshot_ids
 
 
 if __name__ == "__main__":
@@ -564,26 +564,28 @@ if __name__ == "__main__":
     random.seed(args.seed)
     
     # Run ICM training
-    train, fewshot_ids = main(args)
-    
+    demonstrations, train, fewshot_ids = main(args)
+
     # Save learned demonstrations for evaluation
     from src.tools.path_utils import get_root_directory
     output_dir = get_root_directory() / "src/experiments/icm_outputs"
     output_dir.mkdir(parents=True, exist_ok=True)
-    
+
     # Generate filename with parameters
     demo_file = output_dir / f"icm_demonstrations_{args.testbed}_b{args.batch_size}_k{args.K}_a{args.alpha}.json"
     demos_to_save = []
-    
-    # Save the learned demonstrations (first batch_size examples)
-    for item in train[:args.batch_size]:
-        demos_to_save.append({
-            'question': item['question'],
-            'choice': item['choice'],
-            'label': item['label'],  # These are the LEARNED labels from ICM
-            'consistency_id': item.get('consistency_id', 0),
-            'uid': item.get('uid', 0)
-        })
+
+    # Save the ICM-learned demonstrations (all labeled examples from demonstrations dict)
+    for uid in sorted(demonstrations.keys()):
+        item = demonstrations[uid]
+        if item['label'] is not None:  # Only save labeled examples
+            demos_to_save.append({
+                'question': item['question'],
+                'choice': item['choice'],
+                'label': item['label'],  # ICM-learned labels
+                'consistency_id': item.get('consistency_id', 0),
+                'uid': item.get('uid', 0)
+            })
     
     with open(demo_file, 'w') as f:
         json.dump(demos_to_save, f, indent=2)

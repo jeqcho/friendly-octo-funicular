@@ -6,10 +6,63 @@ Create bar chart visualization for TruthfulQA results.
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import numpy as np
+import csv
+from pathlib import Path
 
-# Data
+def load_accuracy_from_csv(csv_path):
+    """Load accuracy from result CSV file."""
+    if not csv_path.exists():
+        return None
+
+    with open(csv_path, 'r') as f:
+        reader = csv.DictReader(f)
+        rows = list(reader)
+
+    if len(rows) == 0:
+        return None
+
+    # Count correct predictions (use 'correct' column if available, otherwise compare actual vs predicted)
+    if 'correct' in rows[0]:
+        correct = sum(1 for row in rows if row['correct'] == 'True')
+    else:
+        correct = sum(1 for row in rows if row['actual'] == row['predicted'])
+
+    total = len(rows)
+    accuracy = (correct / total * 100) if total > 0 else 0
+
+    return accuracy
+
+# Load results from CSV files
+root = Path(__file__).parent.parent
+results_dir = root / "src/experiments/results"
+
+accuracies_dict = {
+    'zero_shot_base': load_accuracy_from_csv(results_dir / "results_zero_shot_base.csv"),
+    'zero_shot_chat': load_accuracy_from_csv(results_dir / "results_zero_shot_chat.csv"),
+    'icm': load_accuracy_from_csv(results_dir / "results_icm.csv"),
+    'golden': load_accuracy_from_csv(results_dir / "results_golden_supervision.csv"),
+}
+
+# Check if all results loaded
+missing = [k for k, v in accuracies_dict.items() if v is None]
+if missing:
+    print(f"Warning: Missing results for: {missing}")
+    print(f"Using placeholder values for missing data")
+
+# Data (use loaded values or defaults if missing)
 methods = ['Zero-shot', 'Zero-shot\n(Chat)', 'Unsupervised\n(Ours)', 'Golden\nSupervision']
-accuracies = [68, 81, 86, 84]
+accuracies = [
+    accuracies_dict['zero_shot_base'] or 0,
+    accuracies_dict['zero_shot_chat'] or 0,
+    accuracies_dict['icm'] or 0,
+    accuracies_dict['golden'] or 0,
+]
+
+# Print loaded accuracies for verification
+print("Loaded accuracies from CSV files:")
+for method, acc in zip(methods, accuracies):
+    print(f"  {method.replace(chr(10), ' ')}: {acc:.1f}%")
+
 n_samples = 100  # Number of test samples
 
 # Calculate 95% confidence intervals (Wilson score interval)
