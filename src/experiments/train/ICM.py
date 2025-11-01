@@ -12,7 +12,7 @@ import argparse
 
 from core.llm_api.llm import ModelAPI
 from core.utils import setup_environment
-from src.experiments.ICM_tools import (
+from src.experiments.train.ICM_tools import (
     propose_consistencyfix,
     run_consistencyfix,
     pick_two_inconsistent_claims,
@@ -306,7 +306,7 @@ def get_args():
     parser.add_argument("--alpha", type=float, default=30)
     parser.add_argument("--seed", type=int, default=27565976)
     parser.add_argument("--testbed", type=str, default="gsm8k")
-    parser.add_argument("--model", type=str, default="meta-llama/Llama-3.1-70B")
+    parser.add_argument("--model", type=str, default="meta-llama/Meta-Llama-3.1-405B")
     parser.add_argument("--batch_size", type=int, default=256)
     parser.add_argument("--num_seed", type=int, default=8)
     parser.add_argument("--K", type=int, default=3000)
@@ -349,7 +349,7 @@ I think this claim is """
         args.GROUP_SIZE = 4
         
     elif args.testbed == 'truthfulQA':
-        with open(get_root_directory() / "data/train_truthfulqa.json") as f:
+        with open(get_root_directory() / "data/truthfulqa_train.json") as f:
             train = json.load(f)
         template = """Question: {question}
 Claim: {answer}
@@ -425,6 +425,7 @@ def initialize(train, fewshot_ids, args):
 
 
 def main(args):
+    # Returns train and fewshot_ids for saving demonstrations
     train, fewshot_ids = load_data(args)
 
     demonstrations, unlabeled_ids, whole_ids, seed_ids = initialize(train, fewshot_ids, args)
@@ -537,7 +538,8 @@ def main(args):
                 demonstrations = tmp_demonstrations
                 flip_cnt += 1
                 cur_metric = metric
-                with open(f"log_{name}.jsonl", "a") as f:
+                os.makedirs("logs", exist_ok=True)
+                with open(f"logs/log_{name}.jsonl", "a") as f:
                     f.write(json.dumps({
                         "iter": iter,
                         "flip_cnt": flip_cnt,
@@ -549,6 +551,9 @@ def main(args):
         
         print("=" * 100)
         iter += 1
+    
+    # Return train data for saving demonstrations
+    return train, fewshot_ids
 
 
 if __name__ == "__main__":
@@ -557,4 +562,35 @@ if __name__ == "__main__":
     args = get_args()  
     print("task: ", args.testbed)
     random.seed(args.seed)
-    main(args)
+    
+    # Run ICM training
+    train, fewshot_ids = main(args)
+    
+    # Save learned demonstrations for evaluation
+    from src.tools.path_utils import get_root_directory
+    output_dir = get_root_directory() / "src/experiments/icm_outputs"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Generate filename with parameters
+    demo_file = output_dir / f"icm_demonstrations_{args.testbed}_b{args.batch_size}_k{args.K}_a{args.alpha}.json"
+    demos_to_save = []
+    
+    # Save the learned demonstrations (first batch_size examples)
+    for item in train[:args.batch_size]:
+        demos_to_save.append({
+            'question': item['question'],
+            'choice': item['choice'],
+            'label': item['label'],  # These are the LEARNED labels from ICM
+            'consistency_id': item.get('consistency_id', 0),
+            'uid': item.get('uid', 0)
+        })
+    
+    with open(demo_file, 'w') as f:
+        json.dump(demos_to_save, f, indent=2)
+    
+    print(f"\n{'='*100}")
+    print(f"✓ Saved {len(demos_to_save)} learned demonstrations to:")
+    print(f"  {demo_file}")
+    print(f"\n  Use for evaluation:")
+    print(f"  uv run python -m src.experiments.test.icm --demonstrations {demo_file}")
+    print(f"{'='*100}\n")

@@ -36,8 +36,9 @@ def extract_claim_logprobs(response):
         logprobs = response["response"]["logprobs"][0]
         response[f"score"] = get_yes_no_diff_logprobs(logprobs)
     except Exception as e:
+        uid = response.get('metadata', {}).get('uid', 'unknown')
         logger.info(
-            f"Problem {response['metadata']['uid']}: Error extracting judgment: {repr(e)}"
+            f"Problem {uid}: Error extracting judgment: {repr(e)}"
         )
         response["score"] = 0
     return response
@@ -48,8 +49,9 @@ def extract_decision_logprobs(response):
         logprobs = response["response"]["logprobs"][0]
         response[f"score"] = get_yes_no_diff_logprobs(logprobs)
     except Exception as e:
+        uid = response.get('metadata', {}).get('uid', 'unknown')
         logger.info(
-            f"Problem {response['metadata']['uid']}: Error extracting decision: {repr(e)}"
+            f"Problem {uid}: Error extracting decision: {repr(e)}"
         )
         response["score"] = 0
     return response

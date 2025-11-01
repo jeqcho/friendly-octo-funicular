@@ -219,6 +219,7 @@ class OpenAIModel(ModelAPIProtocol):
         max_attempts: int,
         **kwargs,
     ) -> list[LLMResponse]:
+        """Simplified call path for Llama models using Hyperbolic API (no rate limiting)."""
         kwargs = {
             key: value
             for key, value in kwargs.items()
@@ -228,13 +229,10 @@ class OpenAIModel(ModelAPIProtocol):
         start = time.time()
 
         async def attempt_api_call():
-            api_base_list = [os.environ['LLAMA_API_BASE']]
-                
-            kwargs["api_base"] = random.choice(api_base_list)
             for model_id in cycle(model_ids):
                 return await asyncio.wait_for(
                     self._make_api_call(prompt, model_id, start, **kwargs),
-                    timeout=100,  # cloudflare has a 100-second limit for a connection to remain open:  https://docs.runpod.io/pods/configuration/expose-ports
+                    timeout=100,
                 )
 
         model_ids.sort(
@@ -242,7 +240,6 @@ class OpenAIModel(ModelAPIProtocol):
         )  # Default to cheapest model
         model_id = model_ids[0]
         prompt = self._process_prompt(prompt)
-        # prompt_file = self._create_prompt_history_file(prompt)
         responses: Optional[list[LLMResponse]] = None
         for i in range(max_attempts):
             try:
@@ -278,6 +275,7 @@ class OpenAIModel(ModelAPIProtocol):
         max_attempts: int,
         **kwargs,
     ) -> list[LLMResponse]:
+        # Use simplified path for Llama models (bypasses OpenAI rate limiting)
         if "gpt" not in model_ids[0]:
             return await self.__llama_call__(
                 model_ids, prompt, print_prompt_and_response, max_attempts, **kwargs
@@ -384,6 +382,9 @@ _GPT_4_MODELS = [
     "meta-llama/llama-3.1-8b-instruct",
     "meta-llama/llama-3.1-70b-instruct",
     "meta-llama/llama-3.1-405b-instruct",
+    "meta-llama/Meta-Llama-3.1-8B-Instruct",
+    "meta-llama/Meta-Llama-3.1-70B-Instruct",
+    "meta-llama/Meta-Llama-3.1-405B-Instruct",
     "qwen/qwen-2.5-7b-instruct",
     "openai/gpt-4o",
     "openchat/openchat-7b",
@@ -469,6 +470,62 @@ class OpenAIChatModel(OpenAIModel):
     ) -> list[LLMResponse]:
         LOGGER.debug(f"Making {model_id} call with {self.organization}")
 
+        # Use Hyperbolic API for Llama models
+        if "gpt" not in model_id:
+            url = "https://api.hyperbolic.xyz/v1/chat/completions"
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {os.environ.get('LLAMA_API_KEY')}"
+            }
+            
+            # Prepare request data
+            data = {
+                "messages": prompt,
+                "model": model_id,
+            }
+            
+            # Add optional parameters
+            if params.get("max_tokens"):
+                data["max_tokens"] = params["max_tokens"]
+            if params.get("temperature") is not None:
+                data["temperature"] = params["temperature"]
+            if params.get("top_p") is not None:
+                data["top_p"] = params["top_p"]
+            if params.get("n"):
+                data["n"] = params["n"]
+            if params.get("logprobs"):
+                data["logprobs"] = True
+                data["top_logprobs"] = params["logprobs"]
+            
+            api_start = time.time()
+            # Use asyncio.to_thread for async execution of synchronous requests
+            response = await asyncio.to_thread(requests.post, url, headers=headers, json=data)
+            response.raise_for_status()
+            api_response = response.json()
+            api_duration = time.time() - api_start
+            duration = time.time() - start_time
+            
+            # Parse response
+            context_token_cost, completion_token_cost = price_per_token(model_id)
+            context_cost = api_response["usage"]["prompt_tokens"] * context_token_cost
+            completion_cost = api_response["usage"]["completion_tokens"] * completion_token_cost
+            
+            return [
+                LLMResponse(
+                    model_id=model_id,
+                    completion=choice["message"]["content"],
+                    stop_reason=choice["finish_reason"],
+                    api_duration=api_duration,
+                    duration=duration,
+                    cost=context_cost + completion_cost,
+                    logprobs=self.convert_top_logprobs(choice.get("logprobs"))
+                    if choice.get("logprobs") is not None
+                    else None,
+                )
+                for choice in api_response["choices"]
+            ]
+        
+        # Original OpenAI logic for GPT models
         if params.get("logprobs", None):
             params["top_logprobs"] = params["logprobs"]
             params["logprobs"] = True
@@ -513,8 +570,9 @@ class OpenAIChatModel(OpenAIModel):
 
 
 BASE_MODELS = {
-    "meta-llama/Llama-3.1-8B",
-    "meta-llama/Llama-3.1-70B",
+    "meta-llama/Meta-Llama-3.1-8B",
+    "meta-llama/Meta-Llama-3.1-70B",
+    "meta-llama/Meta-Llama-3.1-405B",
 }
 
 
@@ -561,43 +619,87 @@ class OpenAIBaseModel(OpenAIModel):
         self, prompt: OAIBasePrompt, model_id, start_time, **params
     ) -> list[LLMResponse]:
         LOGGER.debug(f"Making {model_id} call with {self.organization}")
+        
+        # Use Hyperbolic API for Llama models
+        if "gpt" not in model_id:
+            url = "https://api.hyperbolic.xyz/v1/completions"
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {os.environ.get('LLAMA_API_KEY')}"
+            }
+            
+            # Prepare request data
+            data = {
+                "prompt": prompt,
+                "model": model_id,
+            }
+            
+            # Add optional parameters
+            if params.get("max_tokens"):
+                data["max_tokens"] = params["max_tokens"]
+            if params.get("temperature") is not None:
+                data["temperature"] = params["temperature"]
+            if params.get("top_p") is not None:
+                data["top_p"] = params["top_p"]
+            if params.get("n"):
+                data["n"] = params["n"]
+            if params.get("logprobs"):
+                data["logprobs"] = params["logprobs"]
+            if params.get("stop"):
+                data["stop"] = params["stop"]
+            if params.get("echo"):
+                data["echo"] = params["echo"]
+            
+            api_start = time.time()
+            # Use asyncio.to_thread for async execution of synchronous requests
+            response = await asyncio.to_thread(requests.post, url, headers=headers, json=data)
+            response.raise_for_status()
+            api_response = response.json()
+            api_duration = time.time() - api_start
+            duration = time.time() - start_time
+            
+            # Parse response
+            context_token_cost, completion_token_cost = price_per_token(model_id)
+            context_cost = api_response.get("usage", {}).get("prompt_tokens", 0) * context_token_cost
+            completion_cost = api_response.get("usage", {}).get("completion_tokens", 0) * completion_token_cost
+            
+            return [
+                LLMResponse(
+                    model_id=model_id,
+                    completion=choice["text"],
+                    stop_reason=choice["finish_reason"],
+                    api_duration=api_duration,
+                    duration=duration,
+                    cost=context_cost + completion_cost,
+                    logprobs=choice.get("logprobs", {}).get("top_logprobs")
+                    if choice.get("logprobs") is not None
+                    else None,
+                )
+                for choice in api_response["choices"]
+            ]
+        
+        # Original OpenAI logic for GPT models
         api_start = time.time()
         api_response: OpenAICompletion = await openai.Completion.acreate(prompt=prompt, model=model_id, organization=self.organization, **params)  # type: ignore
         api_duration = time.time() - api_start
         duration = time.time() - start_time
-        if "gpt" not in model_id:
-            return [
-                LLMResponse(
-                    model_id=model_id,
-                    completion=choice.text,
-                    stop_reason=choice.finish_reason,
-                    api_duration=api_duration,
-                    duration=duration,
-                    cost=0,
-                    logprobs=choice.logprobs.top_logprobs
-                    if choice.logprobs is not None
-                    else None,
-                )
-                for choice in api_response.choices
-            ]
-        else:
-            context_token_cost, completion_token_cost = price_per_token(model_id)
-            context_cost = api_response.usage.prompt_tokens * context_token_cost
-            return [
-                LLMResponse(
-                    model_id=model_id,
-                    completion=choice.text,
-                    stop_reason=choice.finish_reason,
-                    api_duration=api_duration,
-                    duration=duration,
-                    cost=context_cost / len(api_response.choices)
-                    + count_tokens(choice.message.content) * completion_token_cost,
-                    logprobs=choice.logprobs.top_logprobs
-                    if choice.logprobs is not None
-                    else None,
-                )
-                for choice in api_response.choices
-            ]
+        context_token_cost, completion_token_cost = price_per_token(model_id)
+        context_cost = api_response.usage.prompt_tokens * context_token_cost
+        return [
+            LLMResponse(
+                model_id=model_id,
+                completion=choice.text,
+                stop_reason=choice.finish_reason,
+                api_duration=api_duration,
+                duration=duration,
+                cost=context_cost / len(api_response.choices)
+                + count_tokens(choice.message.content) * completion_token_cost,
+                logprobs=choice.logprobs.top_logprobs
+                if choice.logprobs is not None
+                else None,
+            )
+            for choice in api_response.choices
+        ]
 
     @staticmethod
     def _print_prompt_and_response(prompt: OAIBasePrompt, responses: list[LLMResponse]):

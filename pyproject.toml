@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unsupervised-elicitation"
+version = "0.1.0"
+description = "Unsupervised Elicitation of Language Models"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "adjustText",
+    "alembic",
+    "altair",
+    "anthropic",
+    "cattrs",
+    "datasets",
+    "fastapi==0.100.0",
+    "fire",
+    "hydra-core",
+    "matplotlib",
+    "mistralai",
+    "openai==0.28.0",
+    "pandas",
+    "pebble",
+    "polars",
+    "pre-commit",
+    "pydantic",
+    "replicate",
+    "scikit-learn",
+    "scipy",
+    "seaborn",
+    "sqlalchemy==2.0.18",
+    "tabulate",
+    "tenacity",
+    "termcolor",
+    "tiktoken",
+    "tqdm",
+    "trueskill",
+    "typer[all]",
+    "uvicorn[standard]==0.22.0",
+    "wandb",
+    "numpy",
+    "requests",
+    "attrs",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "black",
+    "ruff",
+]
+
+[tool.setuptools]
+packages = ["core", "src"]
+
+[tool.setuptools.package-data]
+"*" = ["*.json", "*.yaml", "*.txt"]
+

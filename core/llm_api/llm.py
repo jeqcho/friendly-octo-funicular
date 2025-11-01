@@ -86,7 +86,7 @@ class ModelAPI:
         max_attempts_per_api_call: int = 10,
         num_candidates_per_completion: int = 1,
         # is_valid: Callable[[str], bool] = lambda _: True,
-        parse_fn=lambda _: True,
+        parse_fn=lambda _: _,
         insufficient_valids_behaviour: Literal[
             "error", "continue", "pad_invalids"
         ] = "error",
@@ -96,17 +96,17 @@ class ModelAPI:
         responses = await self(
             model_ids,
             prompt,
-            max_tokens,
-            print_prompt_and_response,
-            n,
-            max_attempts_per_api_call,
-            num_candidates_per_completion,
-            parse_fn,
-            insufficient_valids_behaviour,
+            print_prompt_and_response=print_prompt_and_response,
+            n=n,
+            max_attempts_per_api_call=max_attempts_per_api_call,
+            num_candidates_per_completion=num_candidates_per_completion,
+            parse_fn=parse_fn,
+            insufficient_valids_behaviour=insufficient_valids_behaviour,
+            max_tokens=max_tokens,
             **kwargs,
         )
         assert len(responses) == 1, "Expected a single response."
-        return responses[0].completion
+        return responses[0]["response"]["completion"]
 
     async def __call__(
         self,
