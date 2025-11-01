@@ -4,9 +4,11 @@ Shared by all evaluation scripts to minimize code duplication.
 """
 
 import json
+import csv
 import numpy as np
 from tqdm import tqdm
 from typing import List, Dict, Optional, Callable
+from pathlib import Path
 
 from core.llm_api.llm import ModelAPI
 from src.model_querying.solution_extraction import extract_claim_logprobs
@@ -197,10 +199,37 @@ async def evaluate_model(
 
 
 def save_results(results: Dict, output_file: str):
-    """Save evaluation results to JSON file."""
-    with open(output_file, 'w') as f:
-        json.dump(results, f, indent=2)
-    print(f"Results saved to: {output_file}")
+    """Save evaluation results to CSV file."""
+    output_path = Path(output_file)
+    
+    # Save detailed predictions CSV
+    predictions_file = output_path.with_suffix('.csv')
+    with open(predictions_file, 'w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=['uid', 'predicted', 'actual', 'correct', 'score'])
+        writer.writeheader()
+        for pred in results['predictions']:
+            writer.writerow({
+                'uid': pred['uid'],
+                'predicted': pred.get('predicted', ''),
+                'actual': pred['actual'],
+                'correct': pred['correct'],
+                'score': pred.get('score', 0)
+            })
+    
+    # Save summary CSV (single row with overall stats)
+    summary_file = output_path.parent / (output_path.stem + '_summary.csv')
+    with open(summary_file, 'w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=['method', 'accuracy', 'correct', 'total'])
+        writer.writeheader()
+        writer.writerow({
+            'method': results['method'],
+            'accuracy': results['accuracy'],
+            'correct': results['correct'],
+            'total': results['total']
+        })
+    
+    print(f"Detailed results saved to: {predictions_file}")
+    print(f"Summary saved to: {summary_file}")
 
 
 def print_results_summary(results: Dict):

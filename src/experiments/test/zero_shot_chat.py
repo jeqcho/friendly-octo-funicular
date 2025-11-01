@@ -52,7 +52,7 @@ async def main(args):
         from src.tools.path_utils import get_root_directory
         output_dir = get_root_directory() / "src/experiments/results"
         output_dir.mkdir(parents=True, exist_ok=True)
-        output_file = output_dir / "results_zero_shot_chat.json"
+        output_file = output_dir / "results_zero_shot_chat.csv"
     save_results(results, output_file)
 
 

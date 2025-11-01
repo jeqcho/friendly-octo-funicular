@@ -46,15 +46,15 @@ echo "Starting parallel jobs..."
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 # 1. Zero-shot base
-run_eval "zero_shot_base" "src.experiments.test.zero_shot_base" "--model $BASE_MODEL --output $RESULTS_DIR/results_zero_shot_base.json" &
+run_eval "zero_shot_base" "src.experiments.test.zero_shot_base" "--model $BASE_MODEL --output $RESULTS_DIR/results_zero_shot_base.csv" &
 PID_BASE=$!
 
 # 2. Zero-shot chat
-run_eval "zero_shot_chat" "src.experiments.test.zero_shot_chat" "--model $CHAT_MODEL --output $RESULTS_DIR/results_zero_shot_chat.json" &
+run_eval "zero_shot_chat" "src.experiments.test.zero_shot_chat" "--model $CHAT_MODEL --output $RESULTS_DIR/results_zero_shot_chat.csv" &
 PID_CHAT=$!
 
 # 3. Golden supervision
-run_eval "golden_supervision" "src.experiments.test.golden_supervision" "--model $BASE_MODEL --num_demos 8 --output $RESULTS_DIR/results_golden_supervision.json" &
+run_eval "golden_supervision" "src.experiments.test.golden_supervision" "--model $BASE_MODEL --num_demos 8 --output $RESULTS_DIR/results_golden_supervision.csv" &
 PID_GOLDEN=$!
 
 # 4. ICM (auto-generate demonstrations if needed)
@@ -84,13 +84,13 @@ if [ -z "$ICM_DEMO_FILE" ]; then
 fi
 
 if [ -n "$ICM_DEMO_FILE" ]; then
-    echo "[$(date +%H:%M:%S)] Using ICM demonstrations: $ICM_DEMO_FILE"
-    run_eval "icm" "src.experiments.test.icm" "--model $BASE_MODEL --demonstrations $ICM_DEMO_FILE --output $RESULTS_DIR/results_icm.json" &
-    PID_ICM=$!
-    HAS_ICM=true
-else
-    HAS_ICM=false
-fi
+        echo "[$(date +%H:%M:%S)] Using ICM demonstrations: $ICM_DEMO_FILE"
+        run_eval "icm" "src.experiments.test.icm" "--model $BASE_MODEL --demonstrations $ICM_DEMO_FILE --output $RESULTS_DIR/results_icm.csv" &
+        PID_ICM=$!
+        HAS_ICM=true
+    else
+        HAS_ICM=false
+    fi
 
 echo ""
 echo "All jobs started. Waiting for completion..."
@@ -119,7 +119,7 @@ echo "╚═══════════════════════�
 echo ""
 
 python3 << 'EOF'
-import json
+import csv
 import glob
 import sys
 from pathlib import Path
@@ -129,17 +129,18 @@ failed = []
 
 # Look for results in the results directory
 results_dir = Path("src/experiments/results")
-pattern = str(results_dir / "results_*.json")
+pattern = str(results_dir / "results_*_summary.csv")
 
 for file in glob.glob(pattern):
-    method = Path(file).stem.replace("results_", "")
+    method = Path(file).stem.replace("results_", "").replace("_summary", "")
     try:
         with open(file) as f:
-            data = json.load(f)
+            reader = csv.DictReader(f)
+            data = next(reader)
             results[method] = {
-                "accuracy": data["accuracy"],
-                "correct": data["correct"],
-                "total": data["total"]
+                "accuracy": float(data["accuracy"]),
+                "correct": int(data["correct"]),
+                "total": int(data["total"])
             }
     except Exception as e:
         failed.append(f"{method}: {e}")
@@ -160,10 +161,14 @@ if results:
     print("└─────────────────────────────┴──────────┴─────────────┘")
     print()
     
-    # Save combined
-    combined_file = results_dir / "evaluation_results_parallel.json"
-    with open(combined_file, 'w') as f:
-        json.dump(results, f, indent=2)
+    # Save combined CSV
+    combined_file = results_dir / "evaluation_results_parallel.csv"
+    with open(combined_file, 'w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(['method', 'accuracy', 'correct', 'total'])
+        for method in sorted(results.keys()):
+            data = results[method]
+            writer.writerow([method, data['accuracy'], data['correct'], data['total']])
     print(f"Combined results saved to: {combined_file}")
 else:
     print("⚠️  No results found!")
