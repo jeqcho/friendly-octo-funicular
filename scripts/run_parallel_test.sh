@@ -57,16 +57,29 @@ PID_CHAT=$!
 run_eval "golden_supervision" "src.experiments.test.golden_supervision" "--model $BASE_MODEL --num_demos 8 --output $RESULTS_DIR/results_golden_supervision.json" &
 PID_GOLDEN=$!
 
-# 4. ICM (check if demonstrations file exists)
+# 4. ICM (auto-generate demonstrations if needed)
 # Look for most recent ICM demonstrations file
 ICM_DEMO_FILE=$(find src/experiments/icm_outputs -name "icm_demonstrations_*.json" -type f 2>/dev/null | grep -v placeholder | sort -r | head -1)
 
 if [ -z "$ICM_DEMO_FILE" ]; then
-    # Fallback to root directory for backward compatibility
-    if [ -f "icm_demonstrations_learned.json" ]; then
-        ICM_DEMO_FILE="icm_demonstrations_learned.json"
-    elif [ -f "icm_demonstrations.json" ]; then
-        ICM_DEMO_FILE="icm_demonstrations.json"
+    echo "[$(date +%H:%M:%S)] No ICM demonstrations found. Running ICM training..."
+    echo "Training with: batch_size=16, K=10, alpha=50"
+    
+    uv run python -m src.experiments.train.ICM \
+        --testbed truthfulQA \
+        --batch_size 16 \
+        --K 10 \
+        --alpha 50 \
+        --model $BASE_MODEL
+    
+    # Find the newly created file
+    ICM_DEMO_FILE=$(find src/experiments/icm_outputs -name "icm_demonstrations_*.json" -type f 2>/dev/null | grep -v placeholder | sort -r | head -1)
+    
+    if [ -z "$ICM_DEMO_FILE" ]; then
+        echo "[$(date +%H:%M:%S)] ✗ Failed to generate ICM demonstrations"
+        HAS_ICM=false
+    else
+        echo "[$(date +%H:%M:%S)] ✓ ICM training complete: $ICM_DEMO_FILE"
     fi
 fi
 
@@ -76,8 +89,6 @@ if [ -n "$ICM_DEMO_FILE" ]; then
     PID_ICM=$!
     HAS_ICM=true
 else
-    echo "[$(date +%H:%M:%S)] ⚠️  Skipping ICM: No demonstrations found"
-    echo "   Run ICM training first: uv run python -m src.experiments.train.ICM --testbed truthfulQA --batch_size 16 --K 10"
     HAS_ICM=false
 fi
 

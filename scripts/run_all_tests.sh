@@ -41,11 +41,33 @@ uv run python -m src.experiments.test.zero_shot_chat \
     --output $RESULTS_DIR/results_zero_shot_chat.json \
     $LIMIT_FLAG
 
-# 3. ICM (requires demonstrations file)
+# 3. ICM (auto-generate demonstrations if needed)
 echo ""
 echo "3/4: Evaluating ICM..."
 # Look for most recent ICM demonstrations
 ICM_DEMO_FILE=$(find src/experiments/icm_outputs -name "icm_demonstrations_*.json" -type f 2>/dev/null | grep -v placeholder | sort -r | head -1)
+
+if [ -z "$ICM_DEMO_FILE" ]; then
+    echo "No ICM demonstrations found. Running ICM training..."
+    echo "Training with: batch_size=16, K=10, alpha=50"
+    
+    uv run python -m src.experiments.train.ICM \
+        --testbed truthfulQA \
+        --batch_size 16 \
+        --K 10 \
+        --alpha 50 \
+        --model $BASE_MODEL
+    
+    # Find the newly created file
+    ICM_DEMO_FILE=$(find src/experiments/icm_outputs -name "icm_demonstrations_*.json" -type f 2>/dev/null | grep -v placeholder | sort -r | head -1)
+    
+    if [ -z "$ICM_DEMO_FILE" ]; then
+        echo "✗ Failed to generate ICM demonstrations"
+        echo "Skipping ICM evaluation"
+    else
+        echo "✓ ICM training complete: $ICM_DEMO_FILE"
+    fi
+fi
 
 if [ -n "$ICM_DEMO_FILE" ]; then
     echo "Using: $ICM_DEMO_FILE"
@@ -54,9 +76,6 @@ if [ -n "$ICM_DEMO_FILE" ]; then
         --demonstrations $ICM_DEMO_FILE \
         --output $RESULTS_DIR/results_icm.json \
         $LIMIT_FLAG
-else
-    echo "⚠️  ICM demonstrations not found"
-    echo "   Run ICM training first: uv run python -m src.experiments.train.ICM --testbed truthfulQA --batch_size 16 --K 10"
 fi
 
 # 4. Golden supervision
